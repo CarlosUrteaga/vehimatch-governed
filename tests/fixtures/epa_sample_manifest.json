@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "source_url": "local:epa_raw_seed.csv",
+  "retrieved_on": "2026-11-26",
+  "source_sha256": "a5a411a0effa6c54be71cc1dd6ea7d515b1204f6bee95f1814e4fbdae3c08708",
+  "catalog_sha256": "454af7faa436d8d80494230da8a6d4e23ad115f153735524e75c992ddf666a57",
+  "row_count": 275,
+  "min_year": 2015
+}

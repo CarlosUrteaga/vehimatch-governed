@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.DS_Store
+data/raw/
+data/catalog_versions.csv
+runs/
+*.jsonl
+*.egg-info/
+dist/
+build/

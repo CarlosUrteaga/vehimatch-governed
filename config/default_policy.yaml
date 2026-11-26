@@ -1,0 +1,81 @@
+# Copyright (c) 2026 Jorge Carlos Urteaga Reyesvera
+# SPDX-License-Identifier: Apache-2.0
+
+aliases:
+  CHEVY: CHEVROLET
+  GM: CHEVROLET
+  GENERAL MOTORS: CHEVROLET
+  VW: VOLKSWAGEN
+  MB: MERCEDES-BENZ
+  MBENZ: MERCEDES-BENZ
+  MERCEDES: MERCEDES-BENZ
+  MERCEDES BENZ: MERCEDES-BENZ
+  MERCEDEZ BENZ: MERCEDES-BENZ
+  DODGE: RAM
+  KIA MOTORS: KIA
+  HYUNDAI MOTOR: HYUNDAI
+
+replacements:
+  STD: MANUAL
+  ESTANDAR: MANUAL
+  MT: MANUAL
+  AUT: AUTOMATIC
+  AUTOMATICA: AUTOMATIC
+  AUTOMATICO: AUTOMATIC
+  AUTO: AUTOMATIC
+  AT: AUTOMATIC
+  CVT: CVT
+  DSL: DIESEL
+  GAS: GASOLINE
+  GASOLINA: GASOLINE
+  EV: ELECTRIC
+  ELECTRICITY: ELECTRIC
+  ELECTRICO: ELECTRIC
+  HIBRIDO: HYBRID
+  4X4: 4WD
+  ALLWHEEL: AWD
+  4X2: 2WD
+  PTS: P
+  PUERTAS: P
+  PUERTA: P
+  SPD: SPEED
+  VEL: SPEED
+  VELOCIDADES: SPEED
+
+segment_map:
+  AUTO:
+    - COMPACT CARS
+    - SUBCOMPACT CARS
+    - MIDSIZE CARS
+    - LARGE CARS
+    - TWO SEATERS
+    - STATION WAGONS
+  SUV:
+    - SPORT UTILITY VEHICLE
+    - SMALL SPORT UTILITY VEHICLE
+    - STANDARD SPORT UTILITY VEHICLE
+  PICKUP:
+    - STANDARD PICKUP TRUCKS
+    - SMALL PICKUP TRUCKS
+  VAN:
+    - VANS
+    - MINIVAN
+    - SPECIAL PURPOSE VEHICLE
+
+blocked_segments:
+  - MOTO
+  - TRAILER
+
+utility:
+  auto_accept_correct: 1.0
+  auto_accept_wrong: -3.0
+  review_hit: 0.15
+  review_miss: -0.05
+
+policy_gates:
+  accept_threshold: 0.82
+  min_margin: 0.035
+  min_coverage: 0.45
+  min_distinct_tokens: 3
+  top_k_per_lane: 50
+  max_make_edit_distance: 1
