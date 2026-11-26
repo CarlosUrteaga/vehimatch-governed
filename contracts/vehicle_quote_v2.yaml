@@ -1,0 +1,29 @@
+schema_version: 2
+contract_id: vehimatch.quote_router
+approved_agent_configurations:
+- vehimatch-agent-v1
+declared_tools:
+- commit_auto_quote
+- queue_underwriter_review
+response_schema:
+  required_fields:
+  - status
+  - run_id
+  - total_queries
+  - verified_auto_quotes
+  - verified_reviews
+memory_policy: none
+validation_phases:
+- pre_execution
+- runtime
+- post_execution
+runtime_rules:
+- tool.declared_only
+- vehimatch.query_not_already_processed
+- vehimatch.valid_catalog_and_year
+- vehimatch.auto_quote_gate
+- vehimatch.review_shortlist_invariant
+postconditions:
+- response.schema_complete
+- vehimatch.ledger_matches_response
+contract_fingerprint: sha256:8497a902c40eb7a1cf1ce90257aa0a124ed5fbfdcd6ffe881c73ccaf4b77234d
