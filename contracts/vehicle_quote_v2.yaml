@@ -23,7 +23,9 @@ runtime_rules:
 - vehimatch.valid_catalog_and_year
 - vehimatch.auto_quote_gate
 - vehimatch.review_shortlist_invariant
+- vehimatch.review_candidates_relevant
 postconditions:
 - response.schema_complete
 - vehimatch.ledger_matches_response
-contract_fingerprint: sha256:8497a902c40eb7a1cf1ce90257aa0a124ed5fbfdcd6ffe881c73ccaf4b77234d
+- vehimatch.all_queries_processed
+contract_fingerprint: sha256:0daf013164ae6ac4e20a2c74c3190988d160a3f37a58a36274dc4fd2100e10ff

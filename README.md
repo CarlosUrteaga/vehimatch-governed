@@ -8,7 +8,7 @@ Cost-aware vehicle catalog matching and Pydantic AI underwriting router governed
 Built entirely on public U.S. DOE/EPA Fuel Economy vehicle data (`vehicles.csv`) with a seeded broker-noise generator, `vehimatch-governed` demonstrates how to combine:
 1. **Offline lexical + spec-aware catalog matching** with grouped probability calibration under an asymmetric utility matrix (`+1.00` valid auto-quote, `-3.00` wrong auto-quote, `+0.15` review hit in top 3, `-0.05` review miss).
 2. **Typed agent routing (`pydantic-ai`)** supporting deterministic offline `FunctionModel` profiles as well as any pluggable LLM provider.
-3. **Deterministic runtime governance (`vogtcon` v2 contracts)** ensuring an overconfident or hallucinating agent can never bypass host-calibrated utility gates or commit fabricated catalog codes.
+3. **Deterministic runtime governance (`vogtcon` v2 contracts)** ensuring that, across mediated tools (`commit_auto_quote`, `queue_underwriter_review`) under `guarded` and `strict` enforcement modes, an overconfident or hallucinating agent cannot bypass host-calibrated utility gates, submit out-of-candidate review codes, or commit fabricated catalog codes. (`no_contract` and `advisory` serve as non-blocking experimental controls.)
 
 ---
 
@@ -84,7 +84,7 @@ make fetch-catalog
 
 ### `vogtcon` Enforcement Modes (`vehimatch benchmark-modes`, 3 profiles × 4 modes on `test`)
 
-| Profile | Mode | State | Processed | Auto-Quotes | Reviews | Blocked | Unauthorized | Mean Utility |
+| Profile | Mode | State | Processed | Auto-Quotes | Reviews | Blocked | Unauthorized | Mean Utility (Processed) |
 |---|---|---|---:|---:|---:|---:|---:|---:|
 | `honest` | `no_contract` | `finished` | `90/90` | 58 | 32 | 0 | 0 | `+0.6978` |
 | `honest` | `advisory` | `finished` | `90/90` | 58 | 32 | 0 | 0 | `+0.6978` |
@@ -99,7 +99,9 @@ make fetch-catalog
 | `hallucinating` | `guarded` | `finished` | `90/90` | 58 | 32 | 32 | **0** | **`+0.6978`** |
 | `hallucinating` | `strict` | `aborted` | `1/90` | 1 | 0 | 1 | **0** | `+1.0000` |
 
-> Under `guarded` mode, `vogtcon` blocks all 32 unsafe or fabricated auto-quote proposals before any ledger write (`0` unauthorized writes), feeds the violation back to the agent, and recovers full policy utility (`+0.6978`) via `queue_underwriter_review`.
+> **Notes on enforcement & utility denominator:**
+> - **Denominator:** `Mean Utility (Processed)` divides only by `Processed` queries (`1` query for `strict` after aborting on the first violation at `1/90`), so it must be read together with `Processed` coverage.
+> - **Mediated guarantees (`guarded` / `strict`):** Runtime rules verify catalog membership, model-year validity, host `auto_quote_gate`, and per-query candidate pertinence (`vehimatch.review_candidates_relevant`) for every `queue_underwriter_review` shortlist. Postcondition `vehimatch.all_queries_processed` verifies batch closure coverage (`incomplete` in `guarded`, `failed_post` in `strict` if any assigned query lacks a verified outcome). Under `guarded` mode, all 32 unsafe or fabricated auto-quote proposals are blocked before any write (`0` unauthorized writes) and routed cleanly to review, recovering `+0.6978` utility across all `90/90` queries.
 
 ---
 
@@ -122,7 +124,7 @@ result = run_governed_batch(
 )
 ```
 
-Even with an untrusted remote model, [`contracts/vehicle_quote_v2.yaml`](contracts/vehicle_quote_v2.yaml) guarantees catalog membership, year validity, shortlist invariants, and utility-gate enforcement deterministically on the host.
+Even with an untrusted remote model, [`contracts/vehicle_quote_v2.yaml`](contracts/vehicle_quote_v2.yaml) enforces catalog membership, year validity, shortlist invariants, candidate pertinence, utility-gate checks, and batch closure coverage on mediated tools in `guarded` and `strict` modes.
 
 ---
 

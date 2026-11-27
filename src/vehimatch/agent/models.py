@@ -36,6 +36,7 @@ class GovernedRunResult:
     mode: str
     profile: str
     state: str
+    controller_state: str
     total_queries: int
     verified_predictions: tuple[dict[str, object], ...]
     untrusted_agent_output: AgentBatchReport | None
@@ -43,5 +44,7 @@ class GovernedRunResult:
     review_rows: tuple[ReviewRow, ...]
     blocked_attempts: int
     unauthorized_writes: int
+    post_violations: tuple[str, ...]
+    missing_query_ids: tuple[str, ...]
     jsonl_path: Path
     trace_id: str | None

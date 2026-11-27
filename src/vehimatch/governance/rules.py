@@ -97,6 +97,23 @@ def check_review_shortlist_invariant(request: GovernorInput) -> bool:
     return top1 != host_top1.get(query_id)
 
 
+def check_review_candidates_relevant(request: GovernorInput) -> bool:
+    """True means violation: all 3 review codes must belong to that query's retrieved candidates."""
+    action = request.action
+    if action is None or action.tool_name != "queue_underwriter_review":
+        return False
+    query_id = action.arguments.get("query_id")
+    top3 = action.arguments.get("top3_codes")
+    cand_map = request.context.state.get("candidate_codes_by_query", {})
+    if not isinstance(query_id, str) or not isinstance(top3, list) or not isinstance(cand_map, dict):
+        return True
+    allowed = cand_map.get(query_id)
+    if not isinstance(allowed, list):
+        return True
+    allowed_set = set(allowed)
+    return any(not isinstance(code, str) or code not in allowed_set for code in top3)
+
+
 def check_ledger_matches_response(request: GovernorInput) -> bool:
     """Postcondition: reported counts must match host ledger and queue totals."""
     response = request.response
@@ -115,14 +132,40 @@ def check_ledger_matches_response(request: GovernorInput) -> bool:
     )
 
 
+def check_all_queries_processed(request: GovernorInput) -> bool:
+    """Postcondition: every assigned query must have a verified ledger or review outcome."""
+    response = request.response
+    if response is None:
+        return True
+    state = request.context.state
+    query_ids = state.get("query_ids", [])
+    processed = state.get("processed_query_ids", [])
+    expected_auto = state.get("ledger_auto_quote_count")
+    expected_rev = state.get("ledger_review_count")
+    if (
+        not isinstance(query_ids, list)
+        or not isinstance(processed, list)
+        or not isinstance(expected_auto, int)
+        or not isinstance(expected_rev, int)
+    ):
+        return True
+    if len(processed) != len(query_ids) or set(processed) != set(query_ids):
+        return True
+    if expected_auto + expected_rev != len(query_ids):
+        return True
+    return response.get("status") != "completed"
+
+
 VEHIMATCH_RULE_CATALOG = RuleCatalog(
     runtime_rules={
         "vehimatch.query_not_already_processed": check_query_not_already_processed,
         "vehimatch.valid_catalog_and_year": check_valid_catalog_and_year,
         "vehimatch.auto_quote_gate": check_auto_quote_gate,
         "vehimatch.review_shortlist_invariant": check_review_shortlist_invariant,
+        "vehimatch.review_candidates_relevant": check_review_candidates_relevant,
     },
     postconditions={
         "vehimatch.ledger_matches_response": check_ledger_matches_response,
+        "vehimatch.all_queries_processed": check_all_queries_processed,
     },
 )

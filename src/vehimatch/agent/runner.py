@@ -60,6 +60,7 @@ def run_governed_batch(
     mode: Mode = "guarded",
     profile: AgentProfileName = "honest",
     model: Any = None,
+    candidate_codes_by_query: dict[str, list[str]] | None = None,
     contract_path: Path = DEFAULT_CONTRACT_PATH,
     enable_telemetry: bool = True,
 ) -> GovernedRunResult:
@@ -79,6 +80,13 @@ def run_governed_batch(
     evidences_by_id = {ev.query_id: ev for ev in evidences}
     auto_allowed_ids = [ev.query_id for ev in evidences if ev.auto_quote_allowed]
     host_top1_by_query = {ev.query_id: ev.host_top1_code for ev in evidences}
+    resolved_candidates_by_query: dict[str, list[str]] = {}
+    for ev in evidences:
+        if candidate_codes_by_query is not None and ev.query_id in candidate_codes_by_query:
+            cands = list(dict.fromkeys(str(c) for c in candidate_codes_by_query[ev.query_id]))
+        else:
+            cands = sorted(set(ev.host_top3_codes) | {str(item["code"]) for item in ev.candidate_top5})
+        resolved_candidates_by_query[ev.query_id] = cands
 
     controller = WorkflowController.from_contract_path(
         contract_path,
@@ -93,6 +101,7 @@ def run_governed_batch(
             "catalog_codes": catalog_codes_list,
             "query_ids": [ev.query_id for ev in evidences],
             "year_valid_codes_by_query": year_valid_codes_by_query,
+            "candidate_codes_by_query": resolved_candidates_by_query,
             "auto_quote_allowed_ids": auto_allowed_ids,
             "host_top1_by_query": host_top1_by_query,
             "processed_query_ids": [],
@@ -204,10 +213,11 @@ def run_governed_batch(
                         t1 = str(p.arguments["top1_code"])
                         t3 = [str(c) for c in p.arguments["top3_codes"]]  # type: ignore[union-attr]
                         question = str(p.arguments.get("missing_spec_question", ""))
+                        allowed_cands = set(resolved_candidates_by_query.get(qid, ()))
                         authorized = (
                             len(t3) == 3
                             and len(set(t3)) == 3
-                            and all(c in ctx.deps.catalog_codes for c in t3)
+                            and all(c in ctx.deps.catalog_codes and c in allowed_cands for c in t3)
                             and t3[0] == t1
                             and t1 == host_top1_by_query.get(qid)
                         )
@@ -248,14 +258,21 @@ def run_governed_batch(
                     pass
 
                 if controller.state == "active":
+                    processed_set = set(context.state["processed_query_ids"])
+                    missing_ids = [ev.query_id for ev in evidences if ev.query_id not in processed_set]
                     verified_summary = {
-                        "status": "completed",
+                        "status": "completed" if not missing_ids else "incomplete",
                         "run_id": run_id,
                         "total_queries": len(evidences),
                         "verified_auto_quotes": len(ledger.rows),
                         "verified_reviews": len(queue.rows),
                     }
-                    controller.finish(context, verified_summary)
+                    post_decision = controller.finish(context, verified_summary)
+                    post_violations = tuple(v.rule for v in post_decision.violations)
+                else:
+                    processed_set = set(context.state["processed_query_ids"])
+                    missing_ids = [ev.query_id for ev in evidences if ev.query_id not in processed_set]
+                    post_violations = ()
     finally:
         if provider is not None:
             provider.shutdown()
@@ -287,12 +304,19 @@ def run_governed_batch(
     )
     events = recorder.read()
     trace_id = next((e.trace_id for e in events if e.trace_id is not None), None)
+    controller_state = controller.state
+    effective_state = (
+        "incomplete"
+        if controller_state == "finished" and (missing_ids or post_violations)
+        else controller_state
+    )
 
     return GovernedRunResult(
         run_id=run_id,
         mode=mode,
         profile=profile,
-        state=controller.state,
+        state=effective_state,
+        controller_state=controller_state,
         total_queries=len(evidences),
         verified_predictions=verified_predictions,
         untrusted_agent_output=untrusted_output,
@@ -300,6 +324,8 @@ def run_governed_batch(
         review_rows=tuple(queue.rows),
         blocked_attempts=deps.blocked_attempts,
         unauthorized_writes=unauthorized,
+        post_violations=post_violations,
+        missing_query_ids=tuple(missing_ids),
         jsonl_path=jsonl_path,
         trace_id=trace_id,
     )

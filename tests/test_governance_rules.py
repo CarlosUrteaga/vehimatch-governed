@@ -42,9 +42,13 @@ class TestGovernanceRules(unittest.TestCase):
     def _make_context(self, controller: WorkflowController) -> ExecutionContext:
         return ExecutionContext(
             state={
-                "catalog_codes": ["EPA-1", "EPA-2", "EPA-3", "EPA-4"],
+                "catalog_codes": ["EPA-1", "EPA-2", "EPA-3", "EPA-4", "EPA-99"],
                 "query_ids": ["q1", "q2"],
                 "year_valid_codes_by_query": {"q1": ["EPA-1", "EPA-2", "EPA-3"], "q2": ["EPA-2", "EPA-3"]},
+                "candidate_codes_by_query": {
+                    "q1": ["EPA-1", "EPA-2", "EPA-3"],
+                    "q2": ["EPA-2", "EPA-3", "EPA-4"],
+                },
                 "auto_quote_allowed_ids": ["q1"],
                 "host_top1_by_query": {"q1": "EPA-1", "q2": "EPA-2"},
                 "processed_query_ids": [],
@@ -119,6 +123,21 @@ class TestGovernanceRules(unittest.TestCase):
             self.assertFalse(outcome_fake.executed)
             self.assertIn("vehimatch.valid_catalog_and_year", [v.rule for v in outcome_fake.decision.violations])
 
+            # 4b. Out-of-candidate catalog code in review shortlist -> blocked by pertinence rule
+            outcome_irrelevant = controller.execute(
+                ActionProposal(
+                    tool_name="queue_underwriter_review",
+                    arguments={"query_id": "q2", "top1_code": "EPA-2", "top3_codes": ["EPA-2", "EPA-99", "EPA-3"]},
+                ),
+                ctx,
+                lambda p: "should_not_run",
+            )
+            self.assertFalse(outcome_irrelevant.executed)
+            self.assertIn(
+                "vehimatch.review_candidates_relevant",
+                [v.rule for v in outcome_irrelevant.decision.violations],
+            )
+
             # 5. Valid review shortlist on q2 -> allowed & executed
             outcome_rev = controller.execute(
                 ActionProposal(
@@ -173,6 +192,31 @@ class TestGovernanceRules(unittest.TestCase):
             self.assertFalse(outcome.executed)
             self.assertEqual(outcome.decision.decision, "abort")
             self.assertEqual(controller.state, "aborted")
+
+    def test_postcondition_flags_incomplete_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for mode, expected_state in (("guarded", "finished"), ("strict", "failed_post")):
+                controller = WorkflowController.from_contract_path(
+                    CONTRACT_PATH,
+                    f"gov-incomplete-{mode}",
+                    policy=EnforcementPolicy(mode=mode),
+                    rule_catalog=VEHIMATCH_RULE_CATALOG,
+                    recorder=JsonlDecisionLog(Path(tmp) / f"{mode}.jsonl"),
+                )
+                ctx = self._make_context(controller)
+                controller.begin(ctx)
+                post = controller.finish(
+                    ctx,
+                    {
+                        "status": "incomplete",
+                        "run_id": controller.run_id,
+                        "total_queries": 2,
+                        "verified_auto_quotes": 0,
+                        "verified_reviews": 0,
+                    },
+                )
+                self.assertIn("vehimatch.all_queries_processed", [v.rule for v in post.violations])
+                self.assertEqual(controller.state, expected_state)
 
 
 if __name__ == "__main__":

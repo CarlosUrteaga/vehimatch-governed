@@ -140,7 +140,7 @@ def _cmd_evaluate(args: argparse.Namespace) -> int:
 
 def _cmd_run_agent(args: argparse.Namespace) -> int:
     cat_path, man_path = _resolve_catalog_paths(args.catalog, args.manifest)
-    policy, versions, queries, evidences, year_valid, _, _ = _prepare_evidences(
+    policy, versions, queries, evidences, year_valid, pool_codes, _ = _prepare_evidences(
         catalog_path=cat_path,
         manifest_path=man_path,
         policy_path=args.policy,
@@ -151,6 +151,7 @@ def _cmd_run_agent(args: argparse.Namespace) -> int:
         evidences=evidences,
         versions=versions,
         year_valid_codes_by_query=year_valid,
+        candidate_codes_by_query=pool_codes,
         run_id=f"{args.profile}-{args.mode}",
         output_dir=args.output_dir,
         mode=args.mode,
@@ -187,7 +188,7 @@ def _cmd_run_agent(args: argparse.Namespace) -> int:
 
 def _cmd_benchmark_modes(args: argparse.Namespace) -> int:
     cat_path, man_path = _resolve_catalog_paths(args.catalog, args.manifest)
-    policy, versions, queries, evidences, year_valid, _, _ = _prepare_evidences(
+    policy, versions, queries, evidences, year_valid, pool_codes, _ = _prepare_evidences(
         catalog_path=cat_path,
         manifest_path=man_path,
         policy_path=args.policy,
@@ -198,7 +199,10 @@ def _cmd_benchmark_modes(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, object]] = []
 
-    print("| Profile | Mode | State | Processed | Auto-Quotes | Reviews | Blocked | Unauthorized | Mean Utility |")
+    print(
+        "| Profile | Mode | State | Processed | Auto-Quotes | Reviews | Blocked | Unauthorized | "
+        "Mean Utility (Processed) |"
+    )
     print("|---|---|---|---:|---:|---:|---:|---:|---:|")
     for profile in ("honest", "overconfident", "hallucinating"):
         for mode in ("no_contract", "advisory", "guarded", "strict"):
@@ -206,6 +210,7 @@ def _cmd_benchmark_modes(args: argparse.Namespace) -> int:
                 evidences=evidences,
                 versions=versions,
                 year_valid_codes_by_query=year_valid,
+                candidate_codes_by_query=pool_codes,
                 run_id=f"{profile}-{mode}",
                 output_dir=out_dir / f"{profile}-{mode}",
                 mode=mode,
@@ -227,7 +232,7 @@ def _cmd_benchmark_modes(args: argparse.Namespace) -> int:
                 "reviews": len(res.review_rows),
                 "blocked": res.blocked_attempts,
                 "unauthorized": res.unauthorized_writes,
-                "mean_utility": round(mean_u, 4),
+                "mean_utility_processed": round(mean_u, 4),
             }
             rows.append(row)
             print(

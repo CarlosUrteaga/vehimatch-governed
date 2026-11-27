@@ -91,7 +91,9 @@ flowchart TB
   - `vehimatch.valid_catalog_and_year` (blocks fabricated codes and off-year auto-quotes)
   - `vehimatch.auto_quote_gate` (blocks `commit_auto_quote` unless `query_id` is in `auto_quote_allowed_ids` and `code == host_top1_by_query[query_id]`)
   - `vehimatch.review_shortlist_invariant` (enforces 3 distinct valid catalog codes, `top1_code == top3_codes[0] == host_top1_by_query[query_id]`)
+  - `vehimatch.review_candidates_relevant` (enforces that all 3 review codes belong to that query's host-retrieved candidate pool)
   - `vehimatch.ledger_matches_response` (postcondition checking ledger/queue counts match `response`)
+  - `vehimatch.all_queries_processed` (postcondition checking every assigned `query_id` has a verified ledger or queue outcome and `status == "completed"`)
 - `ledger.py`: Atomic JSON persistence (`NamedTemporaryFile` + `fsync` + `os.replace`) for `QuoteLedger` and `ReviewQueue` with `authorized_by_host` tracking.
 
 ### 4.5 `vehimatch.agent`

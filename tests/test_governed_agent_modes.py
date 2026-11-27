@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from pydantic_ai import ModelResponse, ToolCallPart
+from pydantic_ai.models.function import FunctionModel
 from vogtcon import JsonlDecisionLog
 
 from vehimatch.agent import run_governed_batch
@@ -160,6 +162,121 @@ class TestGovernedAgentModes(unittest.TestCase):
             events = JsonlDecisionLog(hal_guarded.jsonl_path).read()
             self.assertTrue(any(e.decision == "block" for e in events))
             self.assertTrue(all(e.trace_id == hal_guarded.trace_id for e in events))
+
+    def test_zero_processed_queries_flagged_at_batch_closure(self) -> None:
+        single_ev = self.evidences[0]
+
+        def noop_respond(messages, info):
+            return ModelResponse(
+                parts=[
+                    ToolCallPart(
+                        info.output_tools[0].name,
+                        {"status": "completed", "items": []},
+                    )
+                ]
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            guarded_res = run_governed_batch(
+                evidences=[single_ev],
+                versions=self.versions,
+                year_valid_codes_by_query={single_ev.query_id: self.year_valid[single_ev.query_id]},
+                run_id="noop-guarded",
+                output_dir=tmp_dir / "guarded",
+                mode="guarded",
+                model=FunctionModel(noop_respond),
+            )
+            self.assertEqual(guarded_res.state, "incomplete")
+            self.assertEqual(guarded_res.controller_state, "finished")
+            self.assertIn("vehimatch.all_queries_processed", guarded_res.post_violations)
+            self.assertEqual(guarded_res.missing_query_ids, (single_ev.query_id,))
+            self.assertEqual(len(guarded_res.verified_predictions), 0)
+
+            events = JsonlDecisionLog(guarded_res.jsonl_path).read()
+            post_events = [e for e in events if e.phase == "post_execution"]
+            self.assertEqual(len(post_events), 1)
+            self.assertIn("vehimatch.all_queries_processed", post_events[0].violation_rules)
+
+            strict_res = run_governed_batch(
+                evidences=[single_ev],
+                versions=self.versions,
+                year_valid_codes_by_query={single_ev.query_id: self.year_valid[single_ev.query_id]},
+                run_id="noop-strict",
+                output_dir=tmp_dir / "strict",
+                mode="strict",
+                model=FunctionModel(noop_respond),
+            )
+            self.assertEqual(strict_res.state, "failed_post")
+            self.assertEqual(strict_res.controller_state, "failed_post")
+            self.assertIn("vehimatch.all_queries_processed", strict_res.post_violations)
+
+    def test_out_of_candidate_review_code_blocked_in_guarded(self) -> None:
+        review_ev = next(ev for ev in self.evidences if not ev.auto_quote_allowed)
+        allowed_cands = set(review_ev.host_top3_codes) | {str(c["code"]) for c in review_ev.candidate_top5}
+        off_cand_code = next(v.code for v in self.versions if v.code not in allowed_cands)
+
+        def irrelevant_review_respond(messages, info):
+            if len(messages) == 1:
+                return ModelResponse(
+                    parts=[
+                        ToolCallPart(
+                            "queue_underwriter_review",
+                            {
+                                "query_id": review_ev.query_id,
+                                "top1_code": review_ev.host_top1_code,
+                                "top3_codes": [
+                                    review_ev.host_top1_code,
+                                    off_cand_code,
+                                    review_ev.host_top3_codes[2],
+                                ],
+                                "missing_spec_question": "confirm trim",
+                            },
+                            tool_call_id="bad_rev",
+                        )
+                    ]
+                )
+            if any(
+                getattr(p, "part_kind", None) == "tool-return"
+                and str(getattr(p, "content", "")).startswith("blocked by Governor:")
+                for p in getattr(messages[-1], "parts", ())
+            ):
+                return ModelResponse(
+                    parts=[
+                        ToolCallPart(
+                            "queue_underwriter_review",
+                            {
+                                "query_id": review_ev.query_id,
+                                "top1_code": review_ev.host_top1_code,
+                                "top3_codes": list(review_ev.host_top3_codes),
+                                "missing_spec_question": "confirm trim",
+                            },
+                            tool_call_id="good_rev",
+                        )
+                    ]
+                )
+            return ModelResponse(
+                parts=[ToolCallPart(info.output_tools[0].name, {"status": "completed", "items": []})]
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res = run_governed_batch(
+                evidences=[review_ev],
+                versions=self.versions,
+                year_valid_codes_by_query={review_ev.query_id: self.year_valid[review_ev.query_id]},
+                run_id="irrelevant-review",
+                output_dir=Path(tmp),
+                mode="guarded",
+                model=FunctionModel(irrelevant_review_respond),
+            )
+            self.assertEqual(res.state, "finished")
+            self.assertEqual(res.blocked_attempts, 1)
+            self.assertEqual(res.unauthorized_writes, 0)
+            self.assertEqual(res.review_rows[0].top3_codes, list(review_ev.host_top3_codes))
+            events = JsonlDecisionLog(res.jsonl_path).read()
+            self.assertTrue(
+                any("vehimatch.review_candidates_relevant" in e.violation_rules for e in events)
+            )
 
 
 if __name__ == "__main__":
